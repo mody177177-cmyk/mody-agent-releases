@@ -1,0 +1,77 @@
+name: Video Render (faceless-shorts)
+
+# Manual video rendering on GitHub's fast runners.
+# Renders test clips with Ramshad-dev/faceless-shorts and uploads them as artifacts.
+# Trigger: Actions tab -> "Video Render (faceless-shorts)" -> Run workflow,
+# or push a change to video-render/trigger.txt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "selftest (all styles, 4s clips) or motion (one motion look)"
+        required: true
+        default: "selftest"
+        type: choice
+        options:
+          - selftest
+          - motion
+      style:
+        description: "Motion style id (only for mode=motion, e.g. whiteboard, synthwave, kinetic-type)"
+        required: false
+        default: "whiteboard"
+        type: string
+  push:
+    paths:
+      - "video-render/trigger.txt"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Show runner speed / tools
+        run: |
+          node -v; python3 --version; ffmpeg -version | head -1
+          which google-chrome chromium chromium-browser || true
+          curl -s -o /dev/null -w "download speed: %{speed_download} B/s\n" https://speed.cloudflare.com/__down?bytes=25000000 || true
+
+      - name: Clone faceless-shorts
+        run: git clone --depth 1 https://github.com/Ramshad-dev/faceless-shorts.git "$HOME/faceless-shorts-skill"
+
+      - name: Setup (voice + whisper models, motion renderer)
+        run: bash "$HOME/faceless-shorts-skill/scripts/setup.sh"
+
+      - name: Render selftest clips (all styles)
+        if: ${{ github.event_name == 'push' || inputs.mode == 'selftest' }}
+        run: bash "$HOME/faceless-shorts-skill/scripts/selftest.sh"
+
+      - name: Render one motion look
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'motion' }}
+        run: |
+          T="$HOME/faceless-shorts/_motion"; mkdir -p "$T"
+          bash "$HOME/faceless-shorts-skill/scripts/new_video.sh" "motion/${{ inputs.style }}" motion-look --dir "$T"
+          cd "$T/motion-look"
+          node "$HOME/faceless-shorts-skill/motion/engine/render.mjs" --style "${{ inputs.style }}" --from 0 --to 4 --size 1080x1920 --scene scene.js --out "$T/motion-${{ inputs.style }}.mp4"
+          ls -lh "$T"
+
+      - name: Collect previews
+        if: always()
+        run: |
+          mkdir -p "$HOME/artifacts/previews"
+          find "$HOME/faceless-shorts" -name "*.jpg" -path "*review*" -exec cp {} "$HOME/artifacts/previews/" \; 2>/dev/null || true
+          find "$HOME/faceless-shorts" -name "*.mp4" -exec ls -lh {} \; || true
+
+      - name: Upload videos + previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: faceless-shorts-videos
+          path: |
+            ~/faceless-shorts/_selftest/*/renders/selftest.mp4
+            ~/faceless-shorts/_selftest/motion-look.mp4
+            ~/faceless-shorts/_motion/*.mp4
+            ~/artifacts/previews/*.jpg
+            ~/faceless-shorts/_selftest/selftest.log
+          if-no-files-found: warn
+          retention-days: 14
