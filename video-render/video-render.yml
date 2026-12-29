@@ -30,6 +30,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv + ffmpeg check
+        run: |
+          pip install -q uv
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          echo "CHROME=$(which google-chrome || which chromium || which chromium-browser)" >> "$GITHUB_ENV"
+
       - name: Show runner speed / tools
         run: |
           node -v; python3 --version; ffmpeg -version | head -1
@@ -40,7 +56,9 @@ jobs:
         run: git clone --depth 1 https://github.com/Ramshad-dev/faceless-shorts.git "$HOME/faceless-shorts-skill"
 
       - name: Setup (voice + whisper models, motion renderer)
-        run: bash "$HOME/faceless-shorts-skill/scripts/setup.sh"
+        run: |
+          mkdir -p "$HOME/artifacts"
+          bash "$HOME/faceless-shorts-skill/scripts/setup.sh" 2>&1 | tee "$HOME/artifacts/setup.log"
 
       - name: Render selftest clips (all styles)
         if: ${{ github.event_name == 'push' || inputs.mode == 'selftest' }}
@@ -73,5 +91,6 @@ jobs:
             ~/faceless-shorts/_motion/*.mp4
             ~/artifacts/previews/*.jpg
             ~/faceless-shorts/_selftest/selftest.log
+            ~/artifacts/setup.log
           if-no-files-found: warn
           retention-days: 14
